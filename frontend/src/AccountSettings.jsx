@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { authFetch } from "./authFetch";
 
-const API = "http://localhost:5000/api/auth";
+const API = "/api/auth";
 
 function AccountSettings({ onClose }) {
   const [username, setUsername] = useState("");

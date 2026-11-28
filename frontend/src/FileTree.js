@@ -37,7 +37,7 @@ function FileTree({ currentProject }) {
   const loadTree = async () => {
     setLoading(true);
     try {
-      const url = `http://localhost:5000/api/files?projectName=${encodeURIComponent(currentProject)}`;
+      const url = `/api/files?projectName=${encodeURIComponent(currentProject)}`;
       const response = await authFetch(url);
       const data = await response.json();
       if (data.success) {

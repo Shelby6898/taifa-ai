@@ -39,7 +39,7 @@ function Chat({ currentProject }) {
 
     const restoreSession = async () => {
       try {
-        const historyUrl = `http://localhost:5000/api/chat/history?projectName=${encodeURIComponent(currentProject)}`;
+        const historyUrl = `/api/chat/history?projectName=${encodeURIComponent(currentProject)}`;
         const historyResponse = await authFetch(historyUrl);
         const historyData = await historyResponse.json();
 
@@ -58,7 +58,7 @@ function Chat({ currentProject }) {
       }
 
       try {
-        const url = `http://localhost:5000/api/session/current?projectName=${encodeURIComponent(currentProject)}`;
+        const url = `/api/session/current?projectName=${encodeURIComponent(currentProject)}`;
         const response = await authFetch(url);
         const data = await response.json();
         if (data.action === "clarification_question") {
@@ -179,7 +179,7 @@ function Chat({ currentProject }) {
     if (typeof promptOverride !== "string") setInput("");
 
     try {
-      const response = await authFetch("http://localhost:5000/api/chat", {
+      const response = await authFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: content, history: messages, projectName: currentProject })
@@ -269,7 +269,7 @@ function Chat({ currentProject }) {
     setWriteStatus("Writing...");
 
     try {
-      const response = await authFetch("http://localhost:5000/api/write", {
+      const response = await authFetch("/api/write", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -300,7 +300,7 @@ function Chat({ currentProject }) {
     setPendingWrite(null);
     setWriteStatus("Write discarded — nothing was saved.");
     try {
-      await authFetch("http://localhost:5000/api/write/reject", {
+      await authFetch("/api/write/reject", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectName: currentProject })
@@ -315,7 +315,7 @@ function Chat({ currentProject }) {
     setPlanStatus("Generating diffs for each file...");
 
     try {
-      const response = await authFetch("http://localhost:5000/api/plan/approve", {
+      const response = await authFetch("/api/plan/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ planId: pendingPlan.planId, projectName: currentProject })
@@ -339,7 +339,7 @@ function Chat({ currentProject }) {
     if (!pendingPlan) return;
 
     try {
-      await authFetch("http://localhost:5000/api/plan/reject", {
+      await authFetch("/api/plan/reject", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ planId: pendingPlan.planId, projectName: currentProject })
@@ -363,7 +363,7 @@ function Chat({ currentProject }) {
     setToolActionStatus("Running...");
 
     try {
-      const response = await authFetch("http://localhost:5000/api/tool-action/approve", {
+      const response = await authFetch("/api/tool-action/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ actionId: pendingToolAction.actionId, projectName: currentProject })
@@ -392,7 +392,7 @@ function Chat({ currentProject }) {
     if (!pendingToolAction) return;
 
     try {
-      await authFetch("http://localhost:5000/api/tool-action/reject", {
+      await authFetch("/api/tool-action/reject", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ actionId: pendingToolAction.actionId, projectName: currentProject })
@@ -410,7 +410,7 @@ function Chat({ currentProject }) {
     setPlanStatus("Applying all files...");
 
     try {
-      const response = await authFetch("http://localhost:5000/api/plan/apply", {
+      const response = await authFetch("/api/plan/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ planId: pendingDiffs.planId, projectName: currentProject })
@@ -451,7 +451,7 @@ function Chat({ currentProject }) {
     setFixingPath(filePath);
 
     try {
-      const response = await authFetch("http://localhost:5000/api/plan/fix-file", {
+      const response = await authFetch("/api/plan/fix-file", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ planId: pendingDiffs.planId, path: filePath, projectName: currentProject })
@@ -480,7 +480,7 @@ function Chat({ currentProject }) {
     if (!pendingDiffs) return;
 
     try {
-      const response = await authFetch("http://localhost:5000/api/plan/reject", {
+      const response = await authFetch("/api/plan/reject", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ planId: pendingDiffs.planId, projectName: currentProject })

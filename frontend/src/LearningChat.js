@@ -4,7 +4,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./LearningChat.css";
 
-const API = "http://localhost:5000/api/learning";
+const API = "/api/learning";
 
 function LearningChat() {
   const [conversations, setConversations] = useState([]);

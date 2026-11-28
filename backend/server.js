@@ -4,7 +4,6 @@ const {
 } = require("./architectureContract");
 require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 const express = require("express");
-const cors = require("cors");
 const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
@@ -215,19 +214,12 @@ async function generateBatchPlan({ description, completedFiles, blueprint }, ses
 }
 
 const MAX_HISTORY_TURNS = 3;
-app.use(cors());
 app.use(express.json());
+app.use(express.static(path.join(__dirname, "../frontend/build")));
 app.use("/api/auth", authRoutes);
 app.use("/api/learning", learningChatRoutes);
 
-app.get("/", (req, res) => {
-  res.json({
-    success: true,
-    application: "Taifa AI",
-    version: "0.1.0",
-    status: "running"
-  });
-});
+
 
 app.post("/api/reindex", requireAuth, (req, res) => {
   const sessionKey = getSessionKey(req);
@@ -2855,6 +2847,12 @@ app.get("/api/chat/history", requireAuth, async (req, res) => {
   }
 });
 
-app.listen(5000, () => {
+// Serve the React application for browser-side routes.
+// Unknown /api routes are deliberately excluded from this fallback.
+app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
+  res.sendFile(path.join(__dirname, "../frontend/build/index.html"));
+});
+
+app.listen(5000, "0.0.0.0", () => {
   console.log("Taifa AI Backend running on port 5000");
 });

@@ -30,7 +30,7 @@ function App() {
     const loadProjects = async () => {
       setLoadingProjects(true);
       try {
-        const response = await authFetch("http://localhost:5000/api/projects");
+        const response = await authFetch("/api/projects");
         const data = await response.json();
         if (data.success) {
           setProjects(data.projects);
@@ -59,7 +59,7 @@ function App() {
     }
 
     try {
-      const response = await authFetch("http://localhost:5000/api/projects", {
+      const response = await authFetch("/api/projects", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -101,7 +101,7 @@ function App() {
 
     try {
       const response = await authFetch(
-        `http://localhost:5000/api/projects/${encodeURIComponent(currentProject)}?confirm=true`,
+        `/api/projects/${encodeURIComponent(currentProject)}?confirm=true`,
         { method: "DELETE" }
       );
 
