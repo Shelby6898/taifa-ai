@@ -285,7 +285,7 @@ function sweepIdleWatchers() {
   }
 }
 
-setInterval(sweepIdleWatchers, SWEEP_INTERVAL_MS);
+setInterval(sweepIdleWatchers, SWEEP_INTERVAL_MS).unref();
 
 function stopWatching(sessionKey) {
   const timer = debounceTimers.get(sessionKey);

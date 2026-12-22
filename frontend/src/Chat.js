@@ -353,7 +353,7 @@ function Chat({ currentProject }) {
   };
 
   const approveBlueprint = () => {
-    if (!pendingBlueprint) return;
+    if (!pendingBlueprint || pendingBlueprint.validation?.valid !== true) return;
     setPendingBlueprint(null);
     sendMessage("looks good");
   };
@@ -598,9 +598,43 @@ function Chat({ currentProject }) {
             <div className="blueprint-field"><span className="blueprint-field-label">deployment</span><span className="blueprint-field-value">{pendingBlueprint.blueprint.deployment || "not specified"}</span></div>
             <div className="blueprint-field"><span className="blueprint-field-label">estimated files</span><span className="blueprint-field-value">{pendingBlueprint.blueprint.estimatedFiles}</span></div>
           </div>
+          <div className={`panel-note ${pendingBlueprint.validation?.valid === true ? "panel-note-ok" : "panel-note-danger"}`}>
+            {pendingBlueprint.validation?.valid === true
+              ? "Architecture validation passed."
+              : "Architecture validation failed — approval is blocked."}
+          </div>
+
+          {Array.isArray(pendingBlueprint.validation?.issues) && pendingBlueprint.validation.issues.length > 0 && (
+            <div className="panel-note panel-note-danger">
+              <p>Blocking issues:</p>
+              <ul className="plan-validation-issues">
+                {pendingBlueprint.validation.issues.map((issue, i) => (
+                  <li key={i}>{issue}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {Array.isArray(pendingBlueprint.validation?.warnings) && pendingBlueprint.validation.warnings.length > 0 && (
+            <div className="panel-note panel-note-warn">
+              <p>Review these assumptions:</p>
+              <ul className="plan-validation-issues">
+                {pendingBlueprint.validation.warnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <p className="panel-hint">{pendingBlueprint.message}</p>
           <div className="panel-actions">
-            <button onClick={approveBlueprint} className="btn-approve">looks good</button>
+            <button
+              onClick={approveBlueprint}
+              className="btn-approve"
+              disabled={pendingBlueprint.validation?.valid !== true}
+            >
+              looks good
+            </button>
           </div>
         </div>
       )}

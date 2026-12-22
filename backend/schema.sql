@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS plan_campaigns (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE plan_campaigns
+ADD COLUMN IF NOT EXISTS approved_architecture JSONB;
+
 CREATE INDEX IF NOT EXISTS idx_plan_campaigns_project_pending ON plan_campaigns(project_id) WHERE resolution IS NULL;
 
 -- Independent Learning Chat conversations (not linked to projects).

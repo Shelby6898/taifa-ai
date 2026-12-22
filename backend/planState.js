@@ -11,6 +11,7 @@ async function planRowToObject(row) {
     description: row.plan_data.description,
     files: row.plan_data.files,
     codeValidationIssues: row.plan_data.codeValidationIssues || [],
+    approvedArchitecture: row.plan_data.approvedArchitecture || null,
     stage: row.stage
   };
 }
@@ -33,17 +34,24 @@ async function getPendingPlan(sessionKey) {
   return planRowToObject(rows[0]);
 }
 
-async function createPlan(sessionKey, { description, files }) {
+async function createPlan(sessionKey, { description, files, approvedArchitecture = null }) {
   const projectId = await getOrCreateProjectId(sessionKey);
   const externalId = crypto.randomBytes(8).toString("hex");
 
   await pool.query(
     `INSERT INTO plans (external_id, project_id, stage, plan_data)
      VALUES ($1, $2, 'plan_proposed', $3)`,
-    [externalId, projectId, JSON.stringify({ description, files })]
+    [externalId, projectId, JSON.stringify({ description, files, approvedArchitecture })]
   );
 
-  return { id: externalId, description, files, codeValidationIssues: [], stage: "plan_proposed" };
+  return {
+    id: externalId,
+    description,
+    files,
+    codeValidationIssues: [],
+    approvedArchitecture,
+    stage: "plan_proposed"
+  };
 }
 
 async function enrichWithDiffs(sessionKey, planId, enrichedFiles, codeValidationIssues = []) {
@@ -145,7 +153,8 @@ function campaignRowToObject(row) {
     description: row.description,
     completedFiles: row.completed_files,
     remainingFiles: row.remaining_files,
-    batchNumber: row.batch_number
+    batchNumber: row.batch_number,
+    approvedArchitecture: row.approved_architecture || null
   };
 }
 
@@ -167,17 +176,30 @@ async function getActiveCampaign(sessionKey) {
   return campaignRowToObject(rows[0]);
 }
 
-async function startCampaign(sessionKey, { description, remainingFiles }) {
+async function startCampaign(sessionKey, { description, remainingFiles, approvedArchitecture = null }) {
   const projectId = await getOrCreateProjectId(sessionKey);
   const externalId = crypto.randomBytes(8).toString("hex");
 
   await pool.query(
-    `INSERT INTO plan_campaigns (external_id, project_id, description, batch_number, completed_files, remaining_files)
-     VALUES ($1, $2, $3, 1, '[]', $4)`,
-    [externalId, projectId, description, JSON.stringify(remainingFiles)]
+    `INSERT INTO plan_campaigns (external_id, project_id, description, batch_number, completed_files, remaining_files, approved_architecture)
+     VALUES ($1, $2, $3, 1, '[]', $4, $5)`,
+    [
+      externalId,
+      projectId,
+      description,
+      JSON.stringify(remainingFiles),
+      approvedArchitecture ? JSON.stringify(approvedArchitecture) : null
+    ]
   );
 
-  return { id: externalId, description, completedFiles: [], remainingFiles, batchNumber: 1 };
+  return {
+    id: externalId,
+    description,
+    completedFiles: [],
+    remainingFiles,
+    batchNumber: 1,
+    approvedArchitecture
+  };
 }
 
 async function recordBatchCompletion(sessionKey, campaignId, filePaths) {

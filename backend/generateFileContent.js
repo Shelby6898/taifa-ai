@@ -552,42 +552,88 @@ async function generateTargetedAddition(params) {
 }
 
 function buildBlueprintPrompt(description) {
-  return `Based on the following project requirements, produce a concise architecture blueprint.
+  return `Based on the following project requirements, produce a complete and precise architecture blueprint.
 
-IMPORTANT — entities are business/domain concepts, not database vocabulary.
-The "entities" field must contain domain entities such as users, properties,
-orders, payments, applications, or appointments.
+PROJECT IDENTITY:
+- Identify the project name from the requirements when explicitly provided.
+- If no name is specified, use "ASSUMED: " followed by a descriptive working title.
+- Never invent a client, organization, institution, or business identity.
 
-Do NOT use database-specific terminology such as "tables", "rows",
-"collections", or "documents" as the entity representation.
-The deterministic architecture contract will derive database terminology
-from the selected database technology.
+DOMAIN ENTITIES:
+- The "entities" field must contain business/domain concepts, such as users, students, properties, orders, payments, applications, or appointments.
+- Do not use database vocabulary such as tables, rows, collections, or documents as entities.
+- Include all important domain entities explicitly required by the project.
 
+USER ROLES:
+- The "roles" field must include every user role explicitly required by the requirements.
+- Preserve the exact role names.
+- Do not invent additional roles.
+- Use an empty array if no distinct roles are specified.
+
+FUNCTIONAL MODULES:
+- The "modules" field must cover all major functional requirements.
+- Preserve important features, workflows, and responsibilities.
+- Do not omit a required module merely to keep the blueprint concise.
+
+DATABASE IMPLEMENTATION:
+- Preserve any explicitly requested database driver, query approach, and ORM restrictions.
+- For example, distinguish Node.js pg with raw parameterized SQL from an ORM-based implementation.
+- If unspecified, mark the implementation as "ASSUMED: " and explain the choice.
+
+PLATFORM AND CAPACITY:
+- Preserve whether the project is web-only, responsive, mobile-native, desktop, or multi-platform.
+- Preserve explicitly requested concurrency, user scale, performance, pagination, and indexing requirements.
+- Do not invent unsupported capacity targets.
+
+SECURITY AND PRIVACY:
+- Preserve explicitly requested authentication controls, authorization, token handling, password hashing, audit logging, rate limiting, validation, and transport security.
+- Preserve named privacy laws, regulatory obligations, data-protection requirements, and sensitive-data handling requirements.
+- Do not claim legal compliance beyond the requirements. Mark unspecified technical choices as assumptions.
+
+DEPLOYMENT:
+- Identify separate frontend, backend, and database hosting targets where specified.
+- Preserve explicitly requested providers and deployment platforms.
+- For unspecified deployment choices, use "ASSUMED: " followed by a reasonable default and a short explanation.
+- Never present an assumed provider as a user requirement.
 
 Requirements:
 ${description}
 
 Output ONLY a raw JSON object with exactly these fields, nothing else:
 {
-  "frontend": "short string naming the frontend technology",
-  "backend": "short string naming the backend technology",
-  "database": "short string naming the database technology",
-  "authentication": "short string describing the auth approach",
-  "storage": "short string describing file/media storage, or 'none' if not needed",
-  "collections": ["list", "of", "main", "data", "entities", "or", "tables"],
-  "modules": ["list", "of", "main", "functional", "modules", "or", "features"],
-  "estimatedFiles": "<integer>"
+  "projectName": "Project name or clearly marked assumption",
+  "frontend": "Exact requested frontend technology",
+  "backend": "Exact requested backend technology",
+  "database": "Exact requested database technology",
+  "authentication": "Exact requested authentication approach",
+  "databaseImplementation": "Exact database driver, query approach, ORM restrictions, or clearly marked assumption",
+  "storage": "Specified storage provider or clearly marked assumption",
+  "platform": "Requested application platform and responsiveness, or clearly marked assumption",
+  "capacity": "Explicit scale and performance requirements, or clearly marked assumption",
+  "security": "Explicit security controls and requirements, or clearly marked assumption",
+  "privacy": "Explicit privacy laws and data-protection requirements, or clearly marked assumption",
+  "deployment": {
+    "frontend": "Frontend hosting target or clearly marked assumption",
+    "backend": "Backend hosting target or clearly marked assumption",
+    "database": "Database hosting target or clearly marked assumption"
+  },
+  "entities": ["domain entities"],
+  "roles": ["required user roles"],
+  "modules": ["required functional modules"],
+  "estimatedFiles": 25
 }
 
-CRITICAL — this blueprint is treated as binding downstream, not a suggestion, so precision matters:
-- For "frontend", "backend", "database", and "authentication": use the user's EXACT wording from the requirements above, word for word. Do not compress, paraphrase, or drop qualifiers. If the requirements say "Node.js with Express", your output must say "Node.js with Express" — not just "Node.js". If they say "JWT with refresh tokens", keep all of that.
-- For any field the requirements do NOT explicitly specify a technology for (most commonly "storage", but this applies to any field): you MUST NOT invent a specific product or provider and present it as if the user chose it. Instead, write the value starting with "ASSUMED: " followed by a reasonable default and a short reason (for example: "ASSUMED: local filesystem storage - no specific provider was specified"). Never silently fill in a real product name (like a specific cloud storage provider) as if it were a stated requirement.
-
-The estimatedFiles value must be an actual integer in your output (not the literal string "<integer>" shown above), and it must be YOUR OWN realistic estimate for THIS SPECIFIC project's real scope. A small single-feature utility might need as few as 5-8 files; a large multi-role system might genuinely need 25-40. Do not default to any particular number — think about what this specific project actually requires, based on the modules and collections you just listed above.
+CRITICAL REQUIREMENTS:
+- Treat this blueprint as binding downstream. Accuracy is essential.
+- For frontend, backend, database, and authentication, preserve the user's exact technology wording. Do not compress, paraphrase, or drop qualifiers. For example, if the requirements say "Node.js with Express", do not return only "Node.js". If they say "JWT with short-lived access tokens and hashed rotating refresh tokens", preserve those distinctions.
+- Do not substitute a different technology, database, provider, framework, or deployment platform.
+- Do not silently invent technology or hosting decisions. Every unspecified provider or technical choice must begin with "ASSUMED: " and include a short reason.
+- Keep entities, roles, and modules as arrays of strings. Make them comprehensive but do not add unsupported requirements.
+- The deployment object must contain exactly frontend, backend, and database.
+- estimatedFiles must be a JSON integer, not a string. Estimate realistically for this project's actual scope. A small utility may need 5-8 files, while a large multi-role system may need 25-40 or more. Do not default to a fixed number.
 
 Do not wrap the JSON in markdown code fences. Do not include any explanation before or after the JSON.`;
 }
-
 async function generateBlueprint(description) {
   const prompt = buildBlueprintPrompt(description);
 

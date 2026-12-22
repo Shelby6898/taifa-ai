@@ -45,9 +45,16 @@ const { parsePlanCommand } = require("./planCommandParser");
 const { hasPendingPlan, createPlan, getPendingPlan, enrichWithDiffs, updateFileInPlan, clearPlan, isValidPlanId, hasActiveCampaign, getActiveCampaign, startCampaign, recordBatchCompletion, recordBatchRejection, takeNextBatch, clearCampaign, MAX_PLAN_FILES } = require("./planState");
 const { checkVocabularyConsistency, checkExcludedScope, checkMissingRequiredScope } = require("./planValidator");
 const { assertGeneratedContentMatchesArchitecture } = require("./architectureContentValidator");
-const { hasPendingClarification, getPhase, startClarification, recordAnswer, isComplete, getCurrentQuestion, getPendingClarification, buildRequirementsSummary, setPhase, setEnrichedDescription, getEnrichedDescription, beginArchitectureConfirmation, getRelevantFiles, beginBlueprintConfirmation, getBlueprint, clearClarification } = require("./clarificationState");
-function validateArchitectureContentOrThrow(sessionKey, content, targetPath) {
-  const architecture = getBlueprint(sessionKey);
+const { validateArchitectureBlueprint } = require("./architectureBlueprintValidator");
+const { resolvePlanArchitecture } = require("./planArchitecture");
+const { hasPendingClarification, getPhase, startClarification, recordAnswer, isComplete, getCurrentQuestion, getPendingClarification, buildRequirementsSummary, setPhase, setEnrichedDescription, getEnrichedDescription, beginArchitectureConfirmation, getRelevantFiles, beginBlueprintConfirmation, getBlueprint, setBlueprintValidation, approveBlueprint, getBlueprintApproval, clearClarification } = require("./clarificationState");
+function validateArchitectureContentOrThrow(
+  sessionKey,
+  content,
+  targetPath,
+  architectureOverride = null
+) {
+  const architecture = architectureOverride || getBlueprint(sessionKey);
 
   // Architecture validation is active only after the user has
   // confirmed a blueprint.
@@ -72,6 +79,23 @@ function validateArchitectureContentOrThrow(sessionKey, content, targetPath) {
 
     throw err;
   }
+}
+
+function prepareBlueprintForConfirmation(sessionKey, blueprint, requirementsText) {
+  const started = beginBlueprintConfirmation(sessionKey, { blueprint });
+
+  if (!started.success) {
+    throw new Error(started.reason || "Could not start blueprint confirmation");
+  }
+
+  const validation = validateArchitectureBlueprint(blueprint, requirementsText);
+  const stored = setBlueprintValidation(sessionKey, validation);
+
+  if (!stored.success) {
+    throw new Error(stored.reason || "Could not store blueprint validation");
+  }
+
+  return validation;
 }
 
 const { FIXED_PLANNING_QUESTIONS, SHORT_PLANNING_QUESTIONS } = require("./planningQuestions");
@@ -1367,7 +1391,24 @@ async function handlePlanCommand(planCommand, res, sessionKey) {
 // complete description. Kept separate from handlePlanCommand so the
 // clarification step can wrap around this without duplicating the
 // actual plan-generation logic.
-async function generateAndReturnPlan(description, res, blueprint, sessionKey) {
+async function generateAndReturnPlan(
+  description,
+  res,
+  blueprint,
+  sessionKey,
+  clearClarificationAfterPlan = false
+) {
+  if (blueprint) {
+    const approval = getBlueprintApproval(sessionKey);
+    if (!approval || approval.approved !== true) {
+      return res.status(409).json({
+        success: false,
+        action: "blueprint_not_approved",
+        reason: "A validated and explicitly approved architecture is required before plan generation."
+      });
+    }
+  }
+
   startGenerating(sessionKey, description);
   try {
     const MAX_PLANNING_ROUNDS = 6; // safety ceiling: rounds of generateBatchPlan calls, not files
@@ -1530,11 +1571,19 @@ async function generateAndReturnPlan(description, res, blueprint, sessionKey) {
     if (allFiles.length > MAX_PLAN_FILES) {
       const remainingFiles = allFiles.slice(MAX_PLAN_FILES);
       firstBatchFiles = allFiles.slice(0, MAX_PLAN_FILES);
-      const campaign = await startCampaign(sessionKey, { description, remainingFiles });
+      const campaign = await startCampaign(sessionKey, { description, remainingFiles, approvedArchitecture: blueprint || null });
       campaignInfo = { campaignId: campaign.id, batchNumber: campaign.batchNumber };
     }
 
-    const plan = await createPlan(sessionKey, { description, files: firstBatchFiles });
+    const plan = await createPlan(sessionKey, {
+      description,
+      files: firstBatchFiles,
+      approvedArchitecture: blueprint || null
+    });
+
+    if (clearClarificationAfterPlan) {
+      clearClarification(sessionKey);
+    }
 
     return res.json({
       success: true,
@@ -1713,17 +1762,21 @@ app.post("/api/chat", requireAuth, async (req, res) => {
           const cleanedBlueprint = stripCodeFences(rawBlueprint);
           const rawBlueprintObject = lenientJsonParse(cleanedBlueprint);
           const blueprint = normalizeArchitecture(rawBlueprintObject);
-          beginBlueprintConfirmation(sessionKey, { blueprint });
+          const validation = prepareBlueprintForConfirmation(sessionKey, blueprint, enrichedDescription);
           return res.json({
             success: true,
             action: "architecture_blueprint",
             blueprint,
+            validation,
             message: "Here's the proposed architecture. Reply \"looks good\" to proceed, or tell me specifically what to change (for example: \"use PostgreSQL instead of MongoDB\")."
           });
         } catch (err) {
-          console.error("Blueprint generation failed, proceeding without it:", err.message);
-          clearClarification(sessionKey);
-          return generateAndReturnPlan(enrichedDescription, res, undefined, sessionKey);
+          console.error("Blueprint generation failed:", err.message);
+          return res.status(502).json({
+            success: false,
+            action: "architecture_generation_failed",
+            reason: err.message
+          });
         }
       }
 
@@ -1748,17 +1801,21 @@ app.post("/api/chat", requireAuth, async (req, res) => {
         const cleanedBlueprint = stripCodeFences(rawBlueprint);
         const rawBlueprintObject = lenientJsonParse(cleanedBlueprint);
         const blueprint = normalizeArchitecture(rawBlueprintObject);
-        beginBlueprintConfirmation(sessionKey, { blueprint });
+        const validation = prepareBlueprintForConfirmation(sessionKey, blueprint, finalDescription);
         return res.json({
           success: true,
           action: "architecture_blueprint",
           blueprint,
+            validation,
           message: "Here's the proposed architecture. Reply \"looks good\" to proceed, or tell me specifically what to change (for example: \"use PostgreSQL instead of MongoDB\")."
         });
       } catch (err) {
-        console.error("Blueprint generation failed, proceeding without it:", err.message);
-        clearClarification(sessionKey);
-        return generateAndReturnPlan(finalDescription, res, undefined, sessionKey);
+        console.error("Blueprint generation failed:", err.message);
+        return res.status(502).json({
+          success: false,
+          action: "architecture_generation_failed",
+          reason: err.message
+        });
       }
     }
     if (phase === "blueprint") {
@@ -1771,26 +1828,45 @@ app.post("/api/chat", requireAuth, async (req, res) => {
           const cleanedBlueprint = stripCodeFences(rawBlueprint);
           const rawBlueprintObject = lenientJsonParse(cleanedBlueprint);
           const blueprint = normalizeArchitecture(rawBlueprintObject);
-          beginBlueprintConfirmation(sessionKey, { blueprint });
+          const validation = prepareBlueprintForConfirmation(sessionKey, blueprint, correctedDescription);
           return res.json({
             success: true,
             action: "architecture_blueprint",
             blueprint,
+            validation,
             message: "Updated. Here's the revised architecture. Reply \"looks good\" to proceed, or tell me specifically what to change (for example: \"use PostgreSQL instead of MongoDB\")."
           });
         } catch (err) {
-          console.error("Blueprint regeneration failed, proceeding without further revision:", err.message);
-          clearClarification(sessionKey);
-          return generateAndReturnPlan(correctedDescription, res, undefined, sessionKey);
+          console.error("Blueprint regeneration failed:", err.message);
+          return res.status(502).json({
+            success: false,
+            action: "architecture_generation_failed",
+            reason: err.message
+          });
         }
       }
 
       const enrichedDescription = getEnrichedDescription(sessionKey);
       const blueprint = getBlueprint(sessionKey);
+
+      const approval = approveBlueprint(sessionKey);
+      if (!approval.success) {
+        return res.status(409).json({
+          success: false,
+          action: "blueprint_approval_rejected",
+          reason: approval.reason
+        });
+      }
+
       const finalDescription = enrichedDescription + "\n\nAgreed architecture (technology choices below are binding, not suggestions):\n" + JSON.stringify(blueprint);
 
-      clearClarification(sessionKey);
-      return generateAndReturnPlan(finalDescription, res, blueprint, sessionKey);
+      return generateAndReturnPlan(
+        finalDescription,
+        res,
+        blueprint,
+        sessionKey,
+        true
+      );
     }
 
 
@@ -2161,7 +2237,7 @@ app.post("/api/plan/reject", requireAuth, async (req, res) => {
         campaignCleared = true;
         campaignComplete = true;
       } else {
-        const createdPlan = await createPlan(sessionKey, { description: campaign.description, files: nextFiles });
+        const createdPlan = await createPlan(sessionKey, { description: campaign.description, files: nextFiles, approvedArchitecture: campaign.approvedArchitecture || null });
         nextBatch = { planId: createdPlan.id, description: createdPlan.description, files: createdPlan.files };
       }
     }
@@ -2188,6 +2264,24 @@ app.post("/api/plan/approve", requireAuth, async (req, res) => {
       reason: "Plan is not in the proposal stage. Current stage: " + plan.stage
     });
   }
+
+  const architectureResolution = resolvePlanArchitecture(plan);
+
+  if (!architectureResolution.success) {
+    return res.status(409).json({
+      success: false,
+      action: architectureResolution.action,
+      reason: architectureResolution.reason,
+      ...(architectureResolution.issues
+        ? { issues: architectureResolution.issues }
+        : {}),
+      ...(architectureResolution.warnings
+        ? { warnings: architectureResolution.warnings }
+        : {})
+    });
+  }
+
+  const batchBlueprint = architectureResolution.blueprint;
 
   startGenerating(sessionKey, plan.description, "diffs");
 
@@ -2246,7 +2340,7 @@ app.post("/api/plan/approve", requireAuth, async (req, res) => {
         instruction: file.description,
         projectContext: plan.description,
         siblingFiles,
-        architecture: getBlueprint(sessionKey),
+        architecture: batchBlueprint,
         existingContent: fileExists ? existingContent : null
       });
 
@@ -2287,15 +2381,7 @@ app.post("/api/plan/approve", requireAuth, async (req, res) => {
 
     const { validateGeneratedCode } = require("./codeValidator");
     const { getWorkspaceDir } = require("./workspaceResolver");
-    let batchBlueprint = null;
-    const blueprintMatch = plan.description.match(/Agreed architecture \(technology choices below are binding, not suggestions\):\s*(\{[\s\S]*\})/);
-    if (blueprintMatch) {
-      try {
-        batchBlueprint = lenientJsonParse(blueprintMatch[1]);
-      } catch (err) {
-        console.error("codeValidator: could not parse blueprint from plan description:", err.message);
-      }
-    }
+
 
     // The validator needs visibility into already-applied model files, not
     // just the current batch -- models are frequently applied in an
@@ -2402,6 +2488,24 @@ app.post("/api/plan/fix-file", requireAuth, async (req, res) => {
     return res.status(400).json({ success: false, reason: "Path safety check failed for " + filePath + ": " + safetyCheck.reason });
   }
 
+  const architectureResolution = resolvePlanArchitecture(plan);
+
+  if (!architectureResolution.success) {
+    return res.status(409).json({
+      success: false,
+      action: architectureResolution.action,
+      reason: architectureResolution.reason,
+      ...(architectureResolution.issues
+        ? { issues: architectureResolution.issues }
+        : {}),
+      ...(architectureResolution.warnings
+        ? { warnings: architectureResolution.warnings }
+        : {})
+    });
+  }
+
+  const batchBlueprint = architectureResolution.blueprint;
+
   startGenerating(sessionKey, `Fixing ${filePath}`, "diffs");
 
   try {
@@ -2409,10 +2513,15 @@ app.post("/api/plan/fix-file", requireAuth, async (req, res) => {
       targetPath: filePath,
       errorText,
       existingContent: fileEntry.after,
-      architecture: getBlueprint(sessionKey)
+      architecture: batchBlueprint
     });
 
-    validateArchitectureContentOrThrow(sessionKey, cleanedContent, filePath);
+    validateArchitectureContentOrThrow(
+      sessionKey,
+      cleanedContent,
+      filePath,
+      batchBlueprint
+    );
 
     const { checkSyntax } = require("./syntaxChecker");
     const syntaxResult = checkSyntax(cleanedContent);
@@ -2453,16 +2562,6 @@ app.post("/api/plan/fix-file", requireAuth, async (req, res) => {
       }
     } catch (err) {
       console.error("fix-file codeValidator: could not read already-applied model files:", err.message);
-    }
-
-    let batchBlueprint = null;
-    const blueprintMatch = plan.description.match(/Agreed architecture \(technology choices below are binding, not suggestions\):\s*(\{[\s\S]*\})/);
-    if (blueprintMatch) {
-      try {
-        batchBlueprint = lenientJsonParse(blueprintMatch[1]);
-      } catch (err) {
-        console.error("fix-file codeValidator: could not parse blueprint from plan description:", err.message);
-      }
     }
 
     let existingConnectionModules = new Set();
@@ -2538,6 +2637,23 @@ app.post("/api/plan/apply", requireAuth, async (req, res) => {
     });
   }
 
+  const architectureResolution = resolvePlanArchitecture(plan);
+
+  if (!architectureResolution.success) {
+    return res.status(409).json({
+      success: false,
+      action: architectureResolution.action,
+      reason: architectureResolution.reason,
+      ...(architectureResolution.issues
+        ? { issues: architectureResolution.issues }
+        : {}),
+      ...(architectureResolution.warnings
+        ? { warnings: architectureResolution.warnings }
+        : {})
+    });
+  }
+
+  const batchBlueprint = architectureResolution.blueprint;
   const results = [];
 
   for (const file of plan.files) {
@@ -2553,13 +2669,15 @@ app.post("/api/plan/apply", requireAuth, async (req, res) => {
     }
 
     try {
-      const backupPath = backupExistingFile(sessionKey, safetyCheck.resolvedPath, file.path);
-      fs.mkdirSync(path.dirname(safetyCheck.resolvedPath), { recursive: true });
       validateArchitectureContentOrThrow(
         sessionKey,
         file.after,
-        file.path
+        file.path,
+        batchBlueprint
       );
+
+      const backupPath = backupExistingFile(sessionKey, safetyCheck.resolvedPath, file.path);
+      fs.mkdirSync(path.dirname(safetyCheck.resolvedPath), { recursive: true });
 
       fs.writeFileSync(safetyCheck.resolvedPath, file.after, "utf-8");
 
@@ -2613,7 +2731,7 @@ app.post("/api/plan/apply", requireAuth, async (req, res) => {
       });
     }
 
-    const nextPlan = await createPlan(sessionKey, { description: campaign.description, files: nextFiles });
+    const nextPlan = await createPlan(sessionKey, { description: campaign.description, files: nextFiles, approvedArchitecture: campaign.approvedArchitecture || null });
 
     return res.json({
       success: true,
@@ -2853,6 +2971,10 @@ app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
   res.sendFile(path.join(__dirname, "../frontend/build/index.html"));
 });
 
-app.listen(5000, "0.0.0.0", () => {
-  console.log("Taifa AI Backend running on port 5000");
-});
+if (require.main === module) {
+  app.listen(5000, "0.0.0.0", () => {
+    console.log("Taifa AI Backend running on port 5000");
+  });
+}
+
+module.exports = { app };

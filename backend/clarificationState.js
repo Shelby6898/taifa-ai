@@ -5,6 +5,14 @@ const { sanitizeKeyPart } = require("./sanitize");
 
 const sessions = new Map(); // sessionKey -> clarification object
 
+
+function blueprintFingerprint(blueprint) {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(blueprint))
+    .digest("hex");
+}
+
 // --- Disk persistence ---
 //
 // Clarification sessions (requirements Q&A, architecture-relevant-files
@@ -111,6 +119,9 @@ function startClarification(sessionKey, { description, questions, memoryContext 
     enrichedDescription: null,
     relevantFiles: null,
     blueprint: null,
+    blueprintValidation: null,
+    blueprintFingerprint: null,
+    blueprintApproved: false,
     memoryContext: memoryContext || null
   };
 
@@ -236,6 +247,9 @@ function beginBlueprintConfirmation(sessionKey, { blueprint }) {
   }
   c.phase = "blueprint";
   c.blueprint = blueprint;
+  c.blueprintValidation = null;
+  c.blueprintFingerprint = null;
+  c.blueprintApproved = false;
   persistSession(sessionKey);
   return { success: true };
 }
@@ -244,6 +258,79 @@ function getBlueprint(sessionKey) {
   const c = sessions.get(sessionKey);
   if (!c) return null;
   return c.blueprint;
+}
+
+function setBlueprintValidation(sessionKey, validation) {
+  const c = sessions.get(sessionKey);
+  if (
+    !c ||
+    !c.blueprint ||
+    !validation ||
+    typeof validation !== "object" ||
+    typeof validation.valid !== "boolean" ||
+    !Array.isArray(validation.issues) ||
+    validation.issues.some((issue) => typeof issue !== "string") ||
+    (validation.warnings !== undefined &&
+      (!Array.isArray(validation.warnings) ||
+        validation.warnings.some((warning) => typeof warning !== "string"))) ||
+    (validation.valid && validation.issues.length > 0) ||
+    (!validation.valid && validation.issues.length === 0)
+  ) {
+    return { success: false, reason: "Invalid or incomplete blueprint validation result" };
+  }
+
+  c.blueprintValidation = {
+    valid: validation.valid,
+    issues: [...validation.issues],
+    warnings: [...(validation.warnings || [])]
+  };
+  c.blueprintFingerprint = blueprintFingerprint(c.blueprint);
+  c.blueprintApproved = false;
+  persistSession(sessionKey);
+
+  return { success: true, validation };
+}
+
+function approveBlueprint(sessionKey) {
+  const c = sessions.get(sessionKey);
+  if (!c || !c.blueprint || !c.blueprintValidation) {
+    return { success: false, reason: "Blueprint has not been validated" };
+  }
+
+  const currentFingerprint = blueprintFingerprint(c.blueprint);
+  if (c.blueprintFingerprint !== currentFingerprint) {
+    c.blueprintApproved = false;
+    persistSession(sessionKey);
+    return { success: false, reason: "Blueprint changed after validation" };
+  }
+
+  if (c.blueprintValidation.valid !== true) {
+    return { success: false, reason: "Blueprint validation did not pass" };
+  }
+
+  c.blueprintApproved = true;
+  persistSession(sessionKey);
+  return { success: true, blueprint: c.blueprint };
+}
+
+function getBlueprintApproval(sessionKey) {
+  const c = sessions.get(sessionKey);
+  if (!c) return null;
+
+  const fingerprint = c.blueprint
+    ? blueprintFingerprint(c.blueprint)
+    : null;
+
+  const approved =
+    c.blueprintApproved === true &&
+    c.blueprintValidation?.valid === true &&
+    c.blueprintFingerprint === fingerprint;
+
+  return {
+    approved,
+    validation: c.blueprintValidation || null,
+    fingerprint: c.blueprintFingerprint || null
+  };
 }
 
 function clearClarification(sessionKey) {
@@ -267,6 +354,9 @@ module.exports = {
   getRelevantFiles,
   beginBlueprintConfirmation,
   getBlueprint,
+  setBlueprintValidation,
+  approveBlueprint,
+  getBlueprintApproval,
   clearClarification
 };
 
