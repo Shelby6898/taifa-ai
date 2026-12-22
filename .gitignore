@@ -20,3 +20,4 @@ logfile
 
 # Local recovery backups
 backups/
+.classroom-backup/
